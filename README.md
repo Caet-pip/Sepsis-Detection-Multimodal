@@ -6,7 +6,7 @@ Combines clinical note embeddings (PubMedBERT) with structured vitals/labs data 
 
 ## Disclaimer
 
-The synthetic clinical data used here is trivial and clearly separable, leading to near-perfect metrics. This project is for illustrative purposes — it demonstrates the multimodal stacking architecture.
+The synthetic clinical data used here is trivial and clearly separable, leading to near-perfect metrics. This project is for illustrative purposes — it demonstrates the multimodal stacking architecture. Will update with tests on real data.
 
 ## Pipeline
 
