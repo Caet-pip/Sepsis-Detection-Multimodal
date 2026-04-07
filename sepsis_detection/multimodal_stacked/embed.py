@@ -119,10 +119,16 @@ for _ in range(100):
 
 labels = np.array(labels)
 
+import json
+
 with open("outputs/notes.txt", "w") as f:
     for i, note in enumerate(notes):
         f.write(f"[Patient {i}] [Label: {labels[i]}]\n{note}\n\n")
-print("Saved notes.txt to outputs/")
+
+with open("outputs/notes.json", "w") as f:
+    json.dump(notes, f)
+
+print("Saved notes.txt and notes.json to outputs/")
 
 print("Loading biomedical encoder...")
 model = SentenceTransformer("pritamdeka/S-PubMedBert-MS-MARCO")

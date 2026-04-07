@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sepsis Detection — Model Comparison</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f5f5f5; color: #222; min-height: 100vh; padding: 30px; }
+  h1 { text-align: center; font-size: 1.5em; margin-bottom: 4px; color: #111; }
+  .subtitle { text-align: center; font-size: 0.85em; color: #666; margin-bottom: 25px; }
+  .controls { display: flex; justify-content: center; gap: 12px; margin-bottom: 20px; }
+  .btn { padding: 12px 32px; border: 2px solid #bbb; background: #fff; color: #555; border-radius: 8px; cursor: pointer; font-size: 1em; font-weight: 600; transition: all 0.3s; }
+  .btn:hover { border-color: #666; color: #222; }
+  .btn.active-med { border-color: #1976d2; color: #1976d2; background: rgba(25,118,210,0.06); }
+  .btn.active-base { border-color: #e65100; color: #e65100; background: rgba(230,81,0,0.06); }
+  .model-name { text-align: center; font-size: 1.2em; font-weight: 700; margin-bottom: 25px; }
+  .model-name.med { color: #1976d2; }
+  .model-name.base { color: #e65100; }
+  .grid-container { display: flex; justify-content: center; gap: 40px; max-width: 900px; margin: 0 auto; }
+  .side { flex: 1; }
+  .side-title { text-align: center; font-size: 1em; font-weight: 600; margin-bottom: 12px; padding: 10px; border-radius: 8px; }
+  .side-sepsis .side-title { background: rgba(211,47,47,0.08); color: #b71c1c; border: 1px solid rgba(211,47,47,0.2); }
+  .side-nonsepsis .side-title { background: rgba(56,142,60,0.08); color: #1b5e20; border: 1px solid rgba(56,142,60,0.2); }
+  .bubble-area { background: #fff; border-radius: 12px; border: 1px solid #e0e0e0; padding: 20px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; min-height: 100px; align-content: flex-start; }
+  .dot { width: 42px; height: 42px; border-radius: 50%; transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); flex-shrink: 0; }
+  .dot.true-keyword { background: #e53935; box-shadow: 0 2px 6px rgba(229,57,53,0.3); }
+  .dot.true-implicit { background: #ff9800; box-shadow: 0 2px 6px rgba(255,152,0,0.3); }
+  .dot.true-nonsepsis { background: #fff; border: 2px solid #bbb; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  .divider { width: 2px; background: #ddd; align-self: stretch; margin-top: 40px; }
+  .error-label { text-align: center; margin-top: 10px; font-size: 0.82em; color: #999; min-height: 1.4em; }
+  .error-label .bad { color: #c62828; font-weight: 600; }
+  .error-label .warn { color: #e65100; font-weight: 600; }
+  .legend { display: flex; justify-content: center; gap: 24px; margin-top: 25px; font-size: 0.85em; color: #555; }
+  .legend-item { display: flex; align-items: center; gap: 8px; }
+  .legend-dot { width: 18px; height: 18px; border-radius: 50%; }
+  .legend-dot.kw { background: #e53935; }
+  .legend-dot.imp { background: #ff9800; }
+  .legend-dot.ns { background: #fff; border: 2px solid #bbb; }
+  .insight { max-width: 800px; margin: 25px auto 0; background: #fff; border: 1px solid #e0e0e0; border-radius: 10px; padding: 20px 24px; font-size: 0.9em; line-height: 1.6; color: #444; }
+  .insight h3 { font-size: 1em; color: #222; margin-bottom: 8px; }
+  .med-color { color: #1976d2; font-weight: 600; }
+  .base-color { color: #e65100; font-weight: 600; }
+  .red { color: #c62828; }
+  .orange { color: #e65100; }
+</style>
+</head>
+<body>
+
+<h1>Sepsis Detection — Model Comparison</h1>
+<p class="subtitle">28 patients — circles placed by model prediction, colored by true diagnosis type</p>
+
+<div class="controls">
+  <button class="btn active-med" id="btn-med" onclick="show('med')">PubMedBERT</button>
+  <button class="btn" id="btn-base" onclick="show('base')">BERT-base</button>
+</div>
+
+<div class="model-name med" id="mname">PubMedBERT (Medical Encoder)</div>
+
+<div class="grid-container">
+  <div class="side side-sepsis">
+    <div class="side-title">Model predicted: Sepsis</div>
+    <div class="bubble-area" id="sepsis-area"></div>
+    <div class="error-label" id="sepsis-errors"></div>
+  </div>
+  <div class="divider"></div>
+  <div class="side side-nonsepsis">
+    <div class="side-title">Model predicted: Not Sepsis</div>
+    <div class="bubble-area" id="nonsepsis-area"></div>
+    <div class="error-label" id="nonsepsis-errors"></div>
+  </div>
+</div>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot kw"></div> Sepsis (word present)</div>
+  <div class="legend-item"><div class="legend-dot imp"></div> Sepsis (no keyword — implicit)</div>
+  <div class="legend-item"><div class="legend-dot ns"></div> Not sepsis</div>
+</div>
+
+<div class="insight" id="insight"></div>
+
+<script>
+const data = [{"id": 0, "num": 1, "true_label": "sepsis", "type": "keyword", "med_prob": 0.9947, "base_prob": 0.99, "med_pred": "sepsis", "base_pred": "sepsis"}, {"id": 1, "num": 2, "true_label": "sepsis", "type": "keyword", "med_prob": 0.997, "base_prob": 0.987, "med_pred": "sepsis", "base_pred": "sepsis"}, {"id": 2, "num": 3, "true_label": "sepsis", "type": "keyword", "med_prob": 0.9973, "base_prob": 0.2548, "med_pred": "sepsis", "base_pred": "non_sepsis"}, {"id": 3, "num": 4, "true_label": "sepsis", "type": "keyword", "med_prob": 0.9967, "base_prob": 0.9935, "med_pred": "sepsis", "base_pred": "sepsis"}, {"id": 4, "num": 5, "true_label": "sepsis", "type": "keyword", "med_prob": 0.9947, "base_prob": 0.9899, "med_pred": "sepsis", "base_pred": "sepsis"}, {"id": 5, "num": 6, "true_label": "sepsis", "type": "keyword", "med_prob": 0.9969, "base_prob": 0.9889, "med_pred": "sepsis", "base_pred": "sepsis"}, {"id": 6, "num": 7, "true_label": "sepsis", "type": "keyword", "med_prob": 0.9962, "base_prob": 0.9835, "med_pred": "sepsis", "base_pred": "sepsis"}, {"id": 7, "num": 8, "true_label": "sepsis", "type": "keyword", "med_prob": 0.9967, "base_prob": 0.99, "med_pred": "sepsis", "base_pred": "sepsis"}, {"id": 8, "num": 9, "true_label": "sepsis", "type": "keyword", "med_prob": 0.9525, "base_prob": 0.9867, "med_pred": "sepsis", "base_pred": "sepsis"}, {"id": 9, "num": 10, "true_label": "sepsis", "type": "keyword", "med_prob": 0.997, "base_prob": 0.9683, "med_pred": "sepsis", "base_pred": "sepsis"}, {"id": 10, "num": 11, "true_label": "sepsis", "type": "implicit", "med_prob": 0.0016, "base_prob": 0.0071, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 11, "num": 12, "true_label": "sepsis", "type": "implicit", "med_prob": 0.0039, "base_prob": 0.0176, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 12, "num": 13, "true_label": "sepsis", "type": "implicit", "med_prob": 0.0147, "base_prob": 0.9157, "med_pred": "non_sepsis", "base_pred": "sepsis"}, {"id": 13, "num": 14, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0012, "base_prob": 0.0047, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 14, "num": 15, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0019, "base_prob": 0.0084, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 15, "num": 16, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0013, "base_prob": 0.0026, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 16, "num": 17, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0012, "base_prob": 0.0018, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 17, "num": 18, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0008, "base_prob": 0.0096, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 18, "num": 19, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0011, "base_prob": 0.0038, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 19, "num": 20, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0009, "base_prob": 0.2971, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 20, "num": 21, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0012, "base_prob": 0.1825, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 21, "num": 22, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.001, "base_prob": 0.004, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 22, "num": 23, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0009, "base_prob": 0.0063, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 23, "num": 24, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0009, "base_prob": 0.037, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 24, "num": 25, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0016, "base_prob": 0.6155, "med_pred": "non_sepsis", "base_pred": "sepsis"}, {"id": 25, "num": 26, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0011, "base_prob": 0.0034, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 26, "num": 27, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.138, "base_prob": 0.0586, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}, {"id": 27, "num": 28, "true_label": "non_sepsis", "type": "non_sepsis", "med_prob": 0.0009, "base_prob": 0.0071, "med_pred": "non_sepsis", "base_pred": "non_sepsis"}];
+
+const insights = {
+  med: `<h3>PubMedBERT — Strong on keyword sepsis, zero false alarms, but misses implicit cases</h3>
+    <span class="med-color">PubMedBERT</span> dominates on clear sepsis cases — avg probability <strong>0.992</strong> when the word "sepsis" is present.
+    It has <strong>zero false alarms</strong> and extremely low non-sepsis scores (0.01 avg).
+    <br><br>
+    However, it misses all <span class="orange">implicit sepsis cases</span> (orange circles on the right side) — patients with
+    bacteremia, organ failure, and vasopressor needs whose notes never use the word "sepsis."
+    Despite medical pretraining, the model was trained on notes that contain the word, so it struggles without that signal.`,
+  base: `<h3>BERT-base — More balanced but less precise</h3>
+    <span class="base-color">BERT-base</span> has lower confidence on keyword sepsis (avg <strong>0.913</strong> vs PubMedBERT's 0.992)
+    and produces <span class="red">false alarms</span> — white circles appearing on the Sepsis side.
+    Its non-sepsis scores are 8x higher than PubMedBERT (0.083 vs 0.010).
+    <br><br>
+    On <span class="orange">implicit sepsis</span>, it scores slightly higher (avg 0.31 vs PubMedBERT's 0.007) but still misses most.
+    Without domain knowledge, it can't reliably connect "bacteremia + organ failure" to sepsis when the word isn't there.
+    <br><br>
+    <strong>Key finding:</strong> Neither model handles implicit sepsis well — both were trained on notes containing the word "sepsis."
+    But PubMedBERT's AUC-ROC remains higher (<strong>0.974 vs 0.928</strong>) due to stronger keyword detection and fewer false alarms.`
+};
+
+function show(model) {
+  document.getElementById('btn-med').className = model === 'med' ? 'btn active-med' : 'btn';
+  document.getElementById('btn-base').className = model === 'base' ? 'btn active-base' : 'btn';
+  const mn = document.getElementById('mname');
+  mn.textContent = model === 'med' ? 'PubMedBERT (Medical Encoder)' : 'BERT-base (General Encoder)';
+  mn.className = model === 'med' ? 'model-name med' : 'model-name base';
+
+  const sa = document.getElementById('sepsis-area');
+  const na = document.getElementById('nonsepsis-area');
+  sa.innerHTML = '';
+  na.innerHTML = '';
+
+  const predSepsis = [];
+  const predNon = [];
+
+  data.forEach(d => {
+    const pred = model === 'med' ? d.med_pred : d.base_pred;
+    if (pred === 'sepsis') predSepsis.push(d);
+    else predNon.push(d);
+  });
+
+  predSepsis.forEach(d => {
+    const div = document.createElement('div');
+    if (d.type === 'keyword') div.className = 'dot true-keyword';
+    else if (d.type === 'implicit') div.className = 'dot true-implicit';
+    else div.className = 'dot true-nonsepsis';
+    sa.appendChild(div);
+  });
+
+  predNon.forEach(d => {
+    const div = document.createElement('div');
+    if (d.type === 'keyword') div.className = 'dot true-keyword';
+    else if (d.type === 'implicit') div.className = 'dot true-implicit';
+    else div.className = 'dot true-nonsepsis';
+    na.appendChild(div);
+  });
+
+  const falseAlarms = predSepsis.filter(d => d.true_label === 'non_sepsis').length;
+  const missedKeyword = predNon.filter(d => d.type === 'keyword').length;
+  const missedImplicit = predNon.filter(d => d.type === 'implicit').length;
+
+  const se = document.getElementById('sepsis-errors');
+  const ne = document.getElementById('nonsepsis-errors');
+
+  se.innerHTML = falseAlarms > 0
+    ? `<span class="warn">${falseAlarms} false alarm${falseAlarms>1?'s':''}</span> — white circles shouldn't be here`
+    : 'No false alarms';
+
+  let neText = [];
+  if (missedKeyword > 0) neText.push(`<span class="bad">${missedKeyword} keyword sepsis missed</span>`);
+  if (missedImplicit > 0) neText.push(`<span class="warn">${missedImplicit} implicit sepsis missed</span>`);
+  ne.innerHTML = neText.length > 0 ? neText.join(' + ') : 'No missed cases';
+
+  document.getElementById('insight').innerHTML = insights[model];
+}
+
+show('med');
+</script>
+</body>
+</html>
